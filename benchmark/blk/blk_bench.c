@@ -21,6 +21,8 @@
 #define MAX_REQUESTS_IN_FLIGHT 32
 #define XORSHIFT_SEED ((uint64_t)0x9E3779B97F4A7C15)
 
+#define CSV_HEADER "setup,pattern,request_kib,requests,in_flight,total_us,mib_per_s,iops,failed\n"
+
 static const uint64_t request_sizes_bytes[] = { 4 * KIB, 32 * KIB, 128 * KIB };
 #define NUM_REQUEST_SIZES ARRAY_SIZE(request_sizes_bytes)
 
@@ -33,10 +35,10 @@ typedef enum {
 } access_pattern_t;
 
 static const char *access_pattern_names[NUM_ACCESS_PATTERNS] = {
-    [SEQUENTIAL_WRITE] = "seq write",
-    [SEQUENTIAL_READ] = "seq read",
-    [RANDOM_WRITE] = "rand write",
-    [RANDOM_READ] = "rand read",
+    [SEQUENTIAL_WRITE] = "seq_write",
+    [SEQUENTIAL_READ] = "seq_read",
+    [RANDOM_WRITE] = "rand_write",
+    [RANDOM_READ] = "rand_read",
 };
 
 typedef struct {
@@ -136,11 +138,11 @@ static void report_run(uint64_t elapsed_ns)
     uint64_t hundredths_of_mib_per_s = (bytes * 100 * NS_IN_S) / elapsed_ns / MIB;
     uint64_t requests_per_s = (run.completed * NS_IN_S) / elapsed_ns;
     uint64_t elapsed_us = elapsed_ns / NS_IN_US;
+    uint64_t request_kib = bytes_per_request() / KIB;
 
-    LOG_BENCH("%-10s %4lu KiB x %4u reqs, %2u in flight: %5lu.%02lu MiB/s, %6lu IOPS, %lu us%s\n",
-              access_pattern_names[run.pattern], bytes_per_request() / KIB, run.completed, run.max_in_flight,
-              hundredths_of_mib_per_s / 100, hundredths_of_mib_per_s % 100, requests_per_s, elapsed_us,
-              run.failed ? " (FAILED REQUESTS)" : "");
+    sddf_printf("%s,%s,%lu,%u,%u,%lu,%lu.%02lu,%lu,%u\n", config.setup_name, access_pattern_names[run.pattern],
+                request_kib, run.completed, run.max_in_flight, elapsed_us, hundredths_of_mib_per_s / 100,
+                hundredths_of_mib_per_s % 100, requests_per_s, run.failed);
 
     if (run.failed) {
         LOG_BENCH_ERR("%u of %u requests failed\n", run.failed, run.completed);
@@ -198,7 +200,9 @@ void blk_bench_start(const blk_bench_config_t *bench_config)
 
     fill_data_region_with_known_bytes();
 
-    LOG_BENCH("starting: %lu MiB per run, from block %lu\n", BYTES_PER_RUN / MIB, config.first_block);
+    LOG_BENCH("starting '%s': %lu MiB per run, from block %lu\n", config.setup_name, BYTES_PER_RUN / MIB,
+              config.first_block);
+    sddf_printf(CSV_HEADER);
     start_run(0, SEQUENTIAL_WRITE);
 }
 
@@ -219,7 +223,7 @@ bool blk_bench_handle_responses(void)
     report_run(sddf_timer_time_now(config.timer_ch) - run.start_ns);
 
     if (!start_next_run()) {
-        LOG_BENCH("finished\n");
+        LOG_BENCH("finished '%s'\n", config.setup_name);
         finished = true;
     }
     return finished;

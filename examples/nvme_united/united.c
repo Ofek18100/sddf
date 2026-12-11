@@ -71,6 +71,7 @@ static void start_bench(void)
     LOG_UNITED("device ready, %lu blocks\n", storage_info.capacity);
 
     blk_bench_start(&(blk_bench_config_t) {
+        .setup_name = "single_pd",
         .queue = &blk_queue,
         .data_vaddr = DATA_VADDR,
         .data_io_base = DATA_PADDR,

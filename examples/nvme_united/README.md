@@ -38,8 +38,12 @@ make MICROKIT_SDK=<path/to/sdk> qemu
 Each run prints throughput and IOPS, for example:
 
 ```
-BENCH|INFO: seq write     4 KiB x 2048 reqs, 32 in flight:   427.76 MiB/s, 109508 IOPS, 18701 us
+setup,pattern,request_kib,requests,in_flight,total_us,mib_per_s,iops,failed
+single_pd,seq_write,4,2048,32,18701,427.76,109508,0
 ```
+
+The rows have the same columns as `examples/blk` built with `NVME=1 BENCH=1`
+(setup `separate_pds`), so the two outputs can be concatenated and compared.
 
 QEMU timings are only useful for comparing configurations on the same host,
 not as real hardware performance.

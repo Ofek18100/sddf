@@ -3,10 +3,6 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Include this snippet in your project Makefile to build blk_bench.o,
-# the block throughput benchmark. Link it into the PD that drives the
-# benchmark and include ${SDDF}/benchmark/blk in its CFLAGS.
-#
 
 BLK_BENCH_DIR := $(realpath $(dir $(lastword $(MAKEFILE_LIST))))
 
