@@ -70,6 +70,14 @@ METAPROGRAM := $(TOP)/meta.py
 
 all: $(IMAGE_FILE)
 
+ifeq ($(strip $(BENCH)),1)
+ifneq ($(strip $(NVME)),1)
+$(error BENCH=1 requires NVME=1)
+endif
+CFLAGS += -DBLK_BENCH
+CLIENT_OBJS += bench.o
+endif
+
 ifdef BLK_NEED_TIMER
 IMAGES += timer_driver.elf
 export BLK_NEED_TIMER
@@ -77,9 +85,11 @@ endif
 
 ${IMAGES}: libsddf_util_debug.a
 
-client.o: ${TOP}/client.c ${TOP}/basic_data.h
+client.o: ${TOP}/client.c ${TOP}/basic_data.h ${TOP}/bench.h
 	$(CC) -c $(CFLAGS) -I. $< -o client.o
-client.elf: client.o libsddf_util.a
+bench.o: ${TOP}/bench.c ${TOP}/bench.h
+	$(CC) -c $(CFLAGS) $< -o bench.o
+client.elf: client.o $(CLIENT_OBJS) libsddf_util.a
 	$(LD) $(LDFLAGS) $^ $(LIBS) -o $@
 
 $(SYSTEM_FILE): $(METAPROGRAM) $(IMAGES) $(DTB)
@@ -88,17 +98,22 @@ ifneq ($(strip $(DTS)),)
 		$(METAPROGRAM) --board $(MICROKIT_BOARD) \
 		--dtb $(DTB) --output . --sdf $(SYSTEM_FILE) $(PARTITION_ARG) \
 		$${BLK_NEED_TIMER:+--need_timer} \
-		$${NVME:+--nvme}
+		$${NVME:+--nvme} \
+		$(if $(filter 1,$(BENCH)),--bench)
 else
 	$(PYTHON) \
 		$(METAPROGRAM) --board $(MICROKIT_BOARD) \
 		--output . --sdf $(SYSTEM_FILE) $(PARTITION_ARG) \
 		$${BLK_NEED_TIMER:+--need_timer} \
-		$${NVME:+--nvme}
+		$${NVME:+--nvme} \
+		$(if $(filter 1,$(BENCH)),--bench)
 endif
 ifdef BLK_NEED_TIMER
 	$(OBJCOPY) --update-section .device_resources=timer_driver_device_resources.data timer_driver.elf
 	$(OBJCOPY) --update-section .timer_client_config=blk_driver_timer_client_config.data blk_driver.elf
+endif
+ifeq ($(strip $(BENCH)),1)
+	$(OBJCOPY) --update-section .timer_client_config=client_timer_client_config.data client.elf
 endif
 	$(OBJCOPY) --update-section .device_resources=blk_driver_device_resources.data blk_driver.elf
 	$(OBJCOPY) --update-section .blk_driver_config=blk_driver_blk_driver_config.data blk_driver.elf
@@ -123,6 +138,6 @@ qemu: ${IMAGE_FILE} qemu_disk
 	    -drive file=disk,if=none,format=raw,id=hd
 
 clean::
-	rm -f client.o
+	rm -f client.o bench.o
 clobber:: clean
 	rm -f client.elf ${IMAGE_FILE} ${REPORT_FILE}

@@ -27,6 +27,7 @@ def generate(
     dtb: Optional[DeviceTreeBlob],
     need_timer: bool,
     nvme: bool,  # hack to select NVMe or Virtio
+    bench: bool,
 ):
     client = ProtectionDomain(sdf, "client", "client.elf", priority=1)
     serial = sDDFSerial(
@@ -56,6 +57,8 @@ def generate(
     if need_timer:
         timer = sDDFTimer(sdf, board.timer.compatible, board.timer.node_path)
         timer.add_client(blk_driver)
+        if bench:
+            timer.add_client(client)
 
     if nvme:
         # Queue descriptors accessed via DMA so we map these regions as uncached.
@@ -168,6 +171,7 @@ if __name__ == "__main__":
     parser.add_argument("--sdf", required=True)
     parser.add_argument("--need_timer", action="store_true", default=False)
     parser.add_argument("--nvme", action="store_true", default=False)
+    parser.add_argument("--bench", action="store_true", default=False)
     parser.add_argument("--partition")
 
     args = parser.parse_args()
@@ -176,4 +180,4 @@ if __name__ == "__main__":
 
     dtb = DeviceTreeBlob(args.dtb) if args.dtb else None
     sdf = System(board.arch, board.paddr_top, dtb)
-    generate(args.sdf, args.output, dtb, args.need_timer, args.nvme)
+    generate(args.sdf, args.output, dtb, args.need_timer, args.nvme, args.bench)
