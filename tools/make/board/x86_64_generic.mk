@@ -25,7 +25,9 @@ QEMU_ARCH_ARGS := -machine q35 \
 QEMU_NET_ARGS ?= -device virtio-net-pci,netdev=netdev0,addr=0x2.0
 QEMU_BLK_ARGS ?= -device virtio-blk-pci,drive=hd,addr=0x3.0
 
-include ${SDDF}/drivers/blk/virtio/pci/blk_driver.mk
+# BLK_DRIV_DIR may be set by the including Makefile (e.g. NVME=1 in examples/blk)
+BLK_DRIV_DIR ?= virtio/pci
+include ${SDDF}/drivers/blk/${BLK_DRIV_DIR}/blk_driver.mk
 
 ETH_DRIV := eth_driver_virtio.elf
 include ${SDDF}/drivers/network/virtio/pci/eth_driver.mk

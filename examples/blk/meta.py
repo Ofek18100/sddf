@@ -13,6 +13,7 @@ from acacia import (
     Map,
     IOPort,
     IrqIoapic,
+    ConventionalIRQ,
 )
 from acacia.arch import aarch64, x86_64, riscv64
 
@@ -40,7 +41,12 @@ def generate(
     )
     serial.add_client(client)
 
-    blk = sDDFBlk(sdf, board.blk.compatible, board.blk.node_path, 200, 199)
+    # NVMe is a PCI device whose resources are set up manually below,
+    # so don't pull in the board's default (virtIO) blk DTB node.
+    if nvme:
+        blk = sDDFBlk(sdf, None, None, 200, 199)
+    else:
+        blk = sDDFBlk(sdf, board.blk.compatible, board.blk.node_path, 200, 199)
     partition = int(args.partition) if args.partition else board.partition
     blk.add_client(client, partition)
 
@@ -55,21 +61,21 @@ def generate(
         # Queue descriptors accessed via DMA so we map these regions as uncached.
         if board.arch == riscv64:
             dma_regions = [
-                ("nvme_admin_sq", 0x9EDF0000, 0x20100000, 0x1000),
-                ("nvme_admin_cq", 0x9EDF1000, 0x20101000, 0x1000),
-                ("nvme_io_sq", 0x9EDF2000, 0x20102000, 0x1000),
-                ("nvme_io_cq", 0x9EDF3000, 0x20103000, 0x1000),
-                ("nvme_identify", 0x9EDF4000, 0x20104000, 0x2000),
-                ("nvme_prp_list", 0x9F800000, 0x20200000, 0x80000),
+                ("nvme_admin_sq", 0x9EDF0000, 0x10100000, 0x1000),
+                ("nvme_admin_cq", 0x9EDF1000, 0x10101000, 0x1000),
+                ("nvme_io_sq", 0x9EDF2000, 0x10102000, 0x1000),
+                ("nvme_io_cq", 0x9EDF3000, 0x10103000, 0x1000),
+                ("nvme_identify", 0x9EDF4000, 0x10104000, 0x2000),
+                ("nvme_prp_list", 0x9F800000, 0x10200000, 0x80000),
             ]
         else:
             dma_regions = [
-                ("nvme_admin_sq", 0x5EDF0000, 0x20100000, 0x1000),
-                ("nvme_admin_cq", 0x5EDF1000, 0x20101000, 0x1000),
-                ("nvme_io_sq", 0x5EDF2000, 0x20102000, 0x1000),
-                ("nvme_io_cq", 0x5EDF3000, 0x20103000, 0x1000),
-                ("nvme_identify", 0x5EDF4000, 0x20104000, 0x2000),
-                ("nvme_prp_list", 0x5F800000, 0x20200000, 0x80000),
+                ("nvme_admin_sq", 0x5EDF0000, 0x10100000, 0x1000),
+                ("nvme_admin_cq", 0x5EDF1000, 0x10101000, 0x1000),
+                ("nvme_io_sq", 0x5EDF2000, 0x10102000, 0x1000),
+                ("nvme_io_cq", 0x5EDF3000, 0x10103000, 0x1000),
+                ("nvme_identify", 0x5EDF4000, 0x10104000, 0x2000),
+                ("nvme_prp_list", 0x5F800000, 0x10200000, 0x80000),
             ]
         for name, paddr, vaddr, size in dma_regions:
             mr = MemoryRegion(sdf, name, size, paddr=paddr, cached=False)
@@ -94,10 +100,10 @@ def generate(
             nvme_ecam_mr = MemoryRegion(
                 sdf, "nvme_ecam", 0x1000, paddr=0x4010020000, cached=False
             )
-            blk_driver.add_map(Map(nvme_ecam_mr, 0x20300000, "rw"))
+            blk_driver.add_map(Map(nvme_ecam_mr, 0x10300000, "rw"))
 
             # IRQ: slot 4 INT_A -> PCI irq line (1+4)%4 = 1 -> SPI 3 -> GIC IRQ 35
-            nvme_irq = IrqConventional(irq=35, id=35)
+            nvme_irq = ConventionalIRQ(35, ConventionalIRQ.Trigger.LEVEL, id=35)
 
         else:  # board.arch == riscv64:
             # BAR0: MMIO (always uncached)
@@ -109,12 +115,12 @@ def generate(
             nvme_ecam_mr = MemoryRegion(
                 sdf, "nvme_ecam", 0x1000, paddr=0x30020000, cached=False
             )
-            blk_driver.add_map(Map(nvme_ecam_mr, 0x20300000, "rw"))
+            blk_driver.add_map(Map(nvme_ecam_mr, 0x10300000, "rw"))
 
             # IRQ: slot 4 INT_A -> PCI irq line (0+4)%4 = 0 -> PLIC IRQ 0x20 = 32
-            nvme_irq = IrqConventional(irq=32, id=32)
+            nvme_irq = ConventionalIRQ(32, ConventionalIRQ.Trigger.LEVEL, id=32)
 
-        blk_driver.add_map(Map(nvme_bar0_mr, 0x20000000, "rw"))
+        blk_driver.add_map(Map(nvme_bar0_mr, 0x10000000, "rw"))
 
         blk_driver.add_irq(nvme_irq)
 

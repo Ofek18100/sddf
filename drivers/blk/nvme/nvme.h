@@ -390,14 +390,15 @@ static inline uint8_t nvme_identify_flbas_format_index(uint8_t flbas)
 #define NVME_PCI_DEV 4
 #define NVME_PCI_FUNC 0
 
-/* Memory Region Virtual Addresses */
-#define NVME_CONTROLLER_VADDR 0x20000000
-#define NVME_ASQ_VADDR        0x20100000
-#define NVME_ACQ_VADDR        0x20101000
-#define NVME_IO_SQ_VADDR      0x20102000
-#define NVME_IO_CQ_VADDR      0x20103000
-#define NVME_IDENTIFY_VADDR   0x20104000
-#define NVME_PRP_LIST_VADDR   0x20200000
+/* Memory Region Virtual Addresses. Kept below 0x20000000, where Acacia starts
+ * automatically placing the other blk driver mappings. */
+#define NVME_CONTROLLER_VADDR 0x10000000
+#define NVME_ASQ_VADDR        0x10100000
+#define NVME_ACQ_VADDR        0x10101000
+#define NVME_IO_SQ_VADDR      0x10102000
+#define NVME_IO_CQ_VADDR      0x10103000
+#define NVME_IDENTIFY_VADDR   0x10104000
+#define NVME_PRP_LIST_VADDR   0x10200000
 
 /* Memory Region Physical Addresses */
 #if defined(CONFIG_ARCH_RISCV)
@@ -536,7 +537,7 @@ static inline void pci_config_write_32(uint8_t bus, uint8_t dev, uint8_t func, u
 #define NVME_ECAM_DEV_SHIFT   15
 #define NVME_ECAM_FUNC_SHIFT  12
 
-#define NVME_ECAM_VADDR 0x20300000
+#define NVME_ECAM_VADDR 0x10300000
 #define NVME_ECAM_BASE  (NVME_ECAM_VADDR - ((uintptr_t)NVME_PCI_DEV << NVME_ECAM_DEV_SHIFT))
 
 static inline uint32_t pci_config_read_32(uint8_t bus, uint8_t dev, uint8_t func, uint8_t offset)

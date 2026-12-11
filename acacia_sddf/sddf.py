@@ -33,11 +33,13 @@ class sDDFDriverClass(Subsystem):
         super().__init__(system, class_name)
         self.driver = driver_pd
         self.sdf = system
-        self.dtb = system.dtb
+        # A device with no DTB node (e.g. a PCI device the driver sets up itself)
+        # is treated the same as a system with no DTB at all.
+        self.dtb = system.dtb if dev_dt_path is not None else None
         self.driver_magic = magic
-        if system.dtb is None:
+        if self.dtb is None:
             print(
-                f"Initialising {class_name} driver with no DTB. Assuming this is x86 and no DTB is needed"
+                f"Initialising {class_name} driver with no DTB node. Assuming no DTB resources are needed"
             )
             self.create_dtb_resources()
             return

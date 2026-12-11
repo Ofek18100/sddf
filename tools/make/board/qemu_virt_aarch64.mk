@@ -16,7 +16,9 @@ QEMU_NET_ARGS ?= -device virtio-net-device,netdev=netdev0,bus=virtio-mmio-bus.0
 
 QEMU_BLK_ARGS ?= -device virtio-blk-device,drive=hd,bus=virtio-mmio-bus.1
 
-include ${SDDF}/drivers/blk/virtio/mmio/blk_driver.mk
+# BLK_DRIV_DIR may be set by the including Makefile (e.g. NVME=1 in examples/blk)
+BLK_DRIV_DIR ?= virtio/mmio
+include ${SDDF}/drivers/blk/${BLK_DRIV_DIR}/blk_driver.mk
 
 include ${SDDF}/drivers/gpu/virtio/gpu_driver.mk
 
