@@ -16,6 +16,7 @@
 
 #include "nvme.h"
 #include "nvme_queue.h"
+#include "nvme_driver.h"
 
 //#define DEBUG_DRIVER
 #ifdef DEBUG_DRIVER
@@ -60,8 +61,7 @@ nvme_identify_ns_t *nvme_identify_ns;
 static nvme_queue_info_t admin_queue;
 static nvme_queue_info_t io_queue;
 
-static blk_queue_handle_t blk_queue;
-static blk_storage_info_t *storage_info;
+static nvme_driver_env_t env;
 
 /*
  * State machine flow:
@@ -93,10 +93,6 @@ typedef struct {
 static nvme_state_ctx_t state_ctx;
 
 #define fallthrough __attribute__((__fallthrough__))
-
-__attribute__((__section__(".device_resources"))) device_resources_t device_resources;
-__attribute__((__section__(".blk_driver_config"))) blk_driver_config_t blk_config;
-__attribute__((__section__(".timer_client_config"))) timer_client_config_t timer_config;
 
 /* Admin queue max 4096 entries, I/O queue max 65536 entries. [NVMe-2.1 §3.3.3.1] */
 /* zero-based length */
@@ -287,9 +283,13 @@ static int build_prp_dptr(uint32_t cid, uintptr_t data_paddr, uint16_t count, ui
     return 0;
 }
 
-static void handle_request(void)
+void nvme_driver_handle_requests(void)
 {
-    bool notify_virt = false;
+    if (state_ctx.state != NVME_STATE_READY) {
+        return;
+    }
+
+    bool notify_client = false;
 
     blk_req_code_t code;
     uintptr_t req_paddr;
@@ -303,7 +303,7 @@ static void handle_request(void)
             break;
         }
 
-        int err = blk_dequeue_req(&blk_queue, &code, &req_paddr, &block_number, &count, &id);
+        int err = blk_dequeue_req(env.queue, &code, &req_paddr, &block_number, &count, &id);
         if (err != 0) {
             break;
         }
@@ -330,32 +330,32 @@ static void handle_request(void)
             continue;
         } else if (code == BLK_REQ_BARRIER) {
             LOG_NVME_ERR("BARRIER is currently unsupported\n");
-            err = blk_enqueue_resp(&blk_queue, BLK_RESP_ERR_INVALID_PARAM, 0, id);
+            err = blk_enqueue_resp(env.queue, BLK_RESP_ERR_INVALID_PARAM, 0, id);
             assert(!err);
-            notify_virt = true;
+            notify_client = true;
             continue;
         } else {
             LOG_NVME_ERR("invalid request code: %u\n", code);
-            err = blk_enqueue_resp(&blk_queue, BLK_RESP_ERR_INVALID_PARAM, 0, id);
+            err = blk_enqueue_resp(env.queue, BLK_RESP_ERR_INVALID_PARAM, 0, id);
             assert(!err);
-            notify_virt = true;
+            notify_client = true;
             continue;
         }
 
         if (count == 0) {
             LOG_NVME_ERR("rejecting zero-length request\n");
-            err = blk_enqueue_resp(&blk_queue, BLK_RESP_ERR_INVALID_PARAM, 0, id);
+            err = blk_enqueue_resp(env.queue, BLK_RESP_ERR_INVALID_PARAM, 0, id);
             assert(!err);
-            notify_virt = true;
+            notify_client = true;
             continue;
         }
 
         /* Reject oversized transfers */
         if (count > state_ctx.max_io_pages) {
             LOG_NVME_ERR("request too large (%u pages, max %u)\n", count, state_ctx.max_io_pages);
-            err = blk_enqueue_resp(&blk_queue, BLK_RESP_ERR_UNSPEC, 0, id);
+            err = blk_enqueue_resp(env.queue, BLK_RESP_ERR_UNSPEC, 0, id);
             assert(!err);
-            notify_virt = true;
+            notify_client = true;
             continue;
         }
 
@@ -385,9 +385,9 @@ static void handle_request(void)
         if (err != 0) {
             err = ialloc_free(&cid_ialloc, cid);
             assert(!err);
-            err = blk_enqueue_resp(&blk_queue, BLK_RESP_ERR_UNSPEC, 0, id);
+            err = blk_enqueue_resp(env.queue, BLK_RESP_ERR_UNSPEC, 0, id);
             assert(!err);
-            notify_virt = true;
+            notify_client = true;
             continue;
         }
 
@@ -402,8 +402,8 @@ static void handle_request(void)
                                      });
     }
 
-    if (notify_virt) {
-        sddf_notify(blk_config.virt.id);
+    if (notify_client) {
+        env.notify_client();
     }
 }
 
@@ -618,9 +618,7 @@ static void handle_admin_completions(void)
 
         nvme_irq_unmask();
 
-        blk_queue_init(&blk_queue, blk_config.virt.req_queue.vaddr, blk_config.virt.resp_queue.vaddr,
-                       blk_config.virt.num_buffers);
-        storage_info = blk_config.virt.storage_info.vaddr;
+        blk_storage_info_t *storage_info = env.storage_info;
 
         /* Set storage info */
         storage_info->read_only = false;
@@ -669,13 +667,13 @@ static void handle_io_completions(void)
 
         blk_resp_status_t resp_status = (status == 0) ? BLK_RESP_OK : BLK_RESP_ERR_UNSPEC;
         /* Return the original requested count on success */
-        err = blk_enqueue_resp(&blk_queue, resp_status, (resp_status == BLK_RESP_OK) ? count : 0, id);
+        err = blk_enqueue_resp(env.queue, resp_status, (resp_status == BLK_RESP_OK) ? count : 0, id);
         assert(!err);
         notify = true;
     }
 
     if (notify) {
-        microkit_notify(blk_config.virt.id);
+        env.notify_client();
     }
 }
 
@@ -699,7 +697,7 @@ static void nvme_poll_controller_status(void)
 
         if (nvme_controller->csts & NVME_CSTS_RDY) {
             if (state_ctx.waited_ms < state_ctx.timeout_ms) {
-                sddf_timer_set_timeout(timer_config.driver_id, NVME_CONTROLLER_STATUS_POLL_INTERVAL_NS);
+                sddf_timer_set_timeout(env.timer_ch, NVME_CONTROLLER_STATUS_POLL_INTERVAL_NS);
                 state_ctx.waited_ms += NVME_CONTROLLER_STATUS_POLL_INTERVAL_MS;
                 return;
             }
@@ -762,7 +760,7 @@ static void nvme_poll_controller_status(void)
 
         if (!(nvme_controller->csts & NVME_CSTS_RDY)) {
             if (state_ctx.waited_ms < state_ctx.timeout_ms) {
-                sddf_timer_set_timeout(timer_config.driver_id, NVME_CONTROLLER_STATUS_POLL_INTERVAL_NS);
+                sddf_timer_set_timeout(env.timer_ch, NVME_CONTROLLER_STATUS_POLL_INTERVAL_NS);
                 state_ctx.waited_ms += NVME_CONTROLLER_STATUS_POLL_INTERVAL_MS;
                 return;
             }
@@ -803,7 +801,7 @@ static void nvme_poll_controller_status(void)
 }
 
 /* [NVMe-2.1] 3.5.1 Memory-based Controller Initialization (PCIe) */
-void nvme_controller_init()
+static void nvme_controller_init(void)
 {
     LOG_NVME("CAP: %016lx\n", nvme_controller->cap);
     /* Read version as single 32-bit access to avoid unaligned device access. */
@@ -849,14 +847,11 @@ void nvme_controller_init()
     nvme_poll_controller_status();
 }
 
-void init(void)
+void nvme_driver_init(const nvme_driver_env_t *driver_env)
 {
     LOG_NVME("Initializing NVMe Driver...\n");
 
-    /* Validate device_resources */
-    assert(device_resources_check_magic(&device_resources));
-    assert(blk_config_check_magic(&blk_config));
-    assert(timer_config_check_magic(&timer_config));
+    env = *driver_env;
 
 #if !defined(CONFIG_ARCH_X86_64)
     /*
@@ -915,27 +910,18 @@ void init(void)
     nvme_controller_init();
 }
 
-void notified(microkit_channel ch)
+void nvme_driver_handle_irq(void)
 {
-    if (ch == NVME_IRQ) {
-        /* Guard against early IRQ delivery before admin queues are initialised. */
-        if (state_ctx.state > NVME_STATE_WAIT_READY) {
-            handle_irq();
-        }
-        sddf_irq_ack(ch);
-        return;
+    /* Guard against early IRQ delivery before admin queues are initialised. */
+    if (state_ctx.state > NVME_STATE_WAIT_READY) {
+        handle_irq();
     }
+    sddf_irq_ack(NVME_IRQ);
+}
 
+void nvme_driver_handle_timeout(void)
+{
     if (state_ctx.state != NVME_STATE_READY) {
-        if (ch == timer_config.driver_id) {
-            nvme_poll_controller_status();
-        }
-        return;
-    }
-
-    if (ch == blk_config.virt.id) {
-        handle_request();
-    } else {
-        LOG_NVME("Unknown notification ch=%d\n", ch);
+        nvme_poll_controller_status();
     }
 }

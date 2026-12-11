@@ -14,16 +14,21 @@ ${CHECK_NVME_FLAGS_MD5}:
 	-rm -f .nvme_cflags-*
 	touch $@
 
-blk_driver.elf: blk_driver.o
+# nvme_driver.o is the driver core; a PD that drives the device itself
+# can link it in directly (see nvme_driver.h).
+blk_driver.elf: blk_driver.o nvme_driver.o
 	$(LD) $(LDFLAGS) $^ $(LIBS) -o $@
 
-blk_driver.o: ${BLK_DRIVER_DIR}/nvme.c ${CHECK_NVME_FLAGS_MD5}
+blk_driver.o: ${BLK_DRIVER_DIR}/nvme_pd.c ${CHECK_NVME_FLAGS_MD5}
 	$(CC) -c $(CFLAGS) -I${BLK_DRIVER_DIR} -o $@ $<
 
--include blk_driver.d
+nvme_driver.o: ${BLK_DRIVER_DIR}/nvme.c ${CHECK_NVME_FLAGS_MD5}
+	$(CC) -c $(CFLAGS) -I${BLK_DRIVER_DIR} -o $@ $<
+
+-include blk_driver.d nvme_driver.d
 
 clean::
-	rm -f blk_driver.o
+	rm -f blk_driver.o nvme_driver.o
 
 clobber::
 	rm -f blk_driver.elf
