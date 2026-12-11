@@ -74,8 +74,8 @@ ifeq ($(strip $(BENCH)),1)
 ifneq ($(strip $(NVME)),1)
 $(error BENCH=1 requires NVME=1)
 endif
-CFLAGS += -DBLK_BENCH
-CLIENT_OBJS += bench.o
+CFLAGS += -DBLK_BENCH -I$(SDDF)/benchmark/blk
+CLIENT_OBJS += blk_bench.o
 endif
 
 ifdef BLK_NEED_TIMER
@@ -85,10 +85,10 @@ endif
 
 ${IMAGES}: libsddf_util_debug.a
 
-client.o: ${TOP}/client.c ${TOP}/basic_data.h ${TOP}/bench.h
+include ${SDDF}/benchmark/blk/blk_bench.mk
+
+client.o: ${TOP}/client.c ${TOP}/basic_data.h
 	$(CC) -c $(CFLAGS) -I. $< -o client.o
-bench.o: ${TOP}/bench.c ${TOP}/bench.h
-	$(CC) -c $(CFLAGS) $< -o bench.o
 client.elf: client.o $(CLIENT_OBJS) libsddf_util.a
 	$(LD) $(LDFLAGS) $^ $(LIBS) -o $@
 
@@ -138,6 +138,6 @@ qemu: ${IMAGE_FILE} qemu_disk
 	    -drive file=disk,if=none,format=raw,id=hd
 
 clean::
-	rm -f client.o bench.o
+	rm -f client.o
 clobber:: clean
 	rm -f client.elf ${IMAGE_FILE} ${REPORT_FILE}

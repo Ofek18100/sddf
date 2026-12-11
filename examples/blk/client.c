@@ -14,7 +14,7 @@
 #include <sddf/serial/config.h>
 #ifdef BLK_BENCH
 #include <sddf/timer/config.h>
-#include "bench.h"
+#include "blk_bench.h"
 #endif
 
 /*
@@ -37,6 +37,15 @@ static serial_queue_handle_t serial_tx_queue_handle;
 static blk_queue_handle_t blk_queue;
 
 static bool test_basic_done = false;
+
+#ifdef BLK_BENCH
+#define BENCH_FIRST_BLOCK_AFTER_BASIC_TEST 16
+
+static void notify_blk_virt(void)
+{
+    sddf_notify(blk_config.virt.id);
+}
+#endif
 
 /* Use the start of the partition for testing. */
 #define REQUEST_BLK_NUMBER 0
@@ -173,7 +182,7 @@ void notified(sddf_channel ch)
 
     if (test_basic_done) {
 #ifdef BLK_BENCH
-        bench_handle_virt_notification();
+        blk_bench_handle_responses();
 #endif
         return;
     }
@@ -186,7 +195,16 @@ void notified(sddf_channel ch)
 
 #ifdef BLK_BENCH
     blk_storage_info_t *storage_info = blk_config.virt.storage_info.vaddr;
-    bench_start(&blk_queue, (uintptr_t)blk_config.data.vaddr, blk_config.data.size, blk_config.virt.id,
-                timer_config.driver_id, storage_info->capacity);
+    blk_bench_start(&(blk_bench_config_t) {
+        .setup_name = "separate_pds",
+        .queue = &blk_queue,
+        .data_vaddr = (uintptr_t)blk_config.data.vaddr,
+        .data_io_base = 0,
+        .data_size = blk_config.data.size,
+        .first_block = BENCH_FIRST_BLOCK_AFTER_BASIC_TEST,
+        .capacity_blocks = storage_info->capacity,
+        .timer_ch = timer_config.driver_id,
+        .notify_server = notify_blk_virt,
+    });
 #endif
 }
