@@ -741,6 +741,13 @@ static void nvme_poll_controller_status(void)
         nvme_controller->cc &= ~NVME_CC_MPS_MASK;
         nvme_controller->cc |= ((NVME_PAGE_SIZE_LOG2 - 12) << NVME_CC_MPS_SHIFT) & NVME_CC_MPS_MASK;
 
+        // 4c. I/O queue entry sizes. The spec only requires these before I/O queues
+        //     are created (re-validated against Identify Controller in step 7), but
+        //     some controllers (e.g. QEMU 6.2) refuse to enable while they are 0.
+        nvme_controller->cc &= ~(NVME_CC_IOCQES_MASK | NVME_CC_IOSQES_MASK);
+        nvme_controller->cc |= ((uint32_t)NVME_HOST_IOCQES_EXP << NVME_CC_IOCQES_SHIFT)
+                             | ((uint32_t)NVME_HOST_IOSQES_EXP << NVME_CC_IOSQES_SHIFT);
+
         // 5. Enable the controller
         nvme_controller->cc |= NVME_CC_EN;
 
